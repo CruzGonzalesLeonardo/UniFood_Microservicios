@@ -71,6 +71,16 @@ function obtenerEstudiantePorCodigo(codigoUniversitario) {
   return stmt.get(codigoUniversitario.trim()) || null;
 }
 
+function obtenerTodosLosEstudiantes() {
+  const db = getDb();
+  const stmt = db.prepare(`
+    SELECT id, nombres, apellidos, universidad, codigoUniversitario
+    FROM estudiantes
+    ORDER BY id ASC
+  `);
+  return stmt.all() || [];
+}
+
 function cerrarDb() {
   if (dbInstance) {
     dbInstance.close();
@@ -84,5 +94,6 @@ module.exports = {
   crearEstudiante,
   obtenerEstudiantePorId,
   obtenerEstudiantePorCodigo,
+  obtenerTodosLosEstudiantes,
   cerrarDb
 };
