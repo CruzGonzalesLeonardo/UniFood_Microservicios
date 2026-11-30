@@ -4,12 +4,13 @@ Responsable: **Jose Leonardo Cruz Gonzales**
 Puerto por defecto: `3001`  
 Runtime: Node.js 24 (`node:24-alpine`)  
 Persistencia: SQLite (`node:sqlite` nativo)  
+Integración Cloud: **Amazon S3 (Data Lake)** & **Amazon Athena**
 
 ---
 
 ## 1. Descripción
 
-Este microservicio se encarga del registro y consulta de los datos de estudiantes universitarios para el sistema **UniFood**. Es consumido posteriormente por los microservicios de **Validación Universitaria** (puerto 3002) y **Pedidos** (puerto 3004).
+Este microservicio se encarga del registro y consulta de los datos de estudiantes universitarios para el sistema **UniFood**. Es consumido por los microservicios de **Validación Universitaria** (puerto 3002) y **Pedidos** (puerto 3004), y exporta automáticamente sus registros a un **Data Lake en Amazon S3** para análisis analítico mediante consultas SQL serverless con **Amazon Athena**.
 
 ---
 
@@ -19,6 +20,11 @@ Este microservicio se encarga del registro y consulta de los datos de estudiante
 |---|---|---|
 | `PORT` | Puerto HTTP donde escucha el servicio | `3001` |
 | `DB_PATH` | Ruta absoluta o relativa del archivo SQLite | `/app/data/estudiantes.sqlite` (Docker) o `data/estudiantes.sqlite` (local) |
+| `S3_BUCKET_NAME` | Nombre del bucket central de Amazon S3 | *Opcional en dev/test* (`unifood-datalake-<ID>-2026`) |
+| `AWS_REGION` | Región de AWS | `us-east-1` |
+| `AWS_ACCESS_KEY_ID` | Clave de acceso AWS (Learner Lab) | *Variable de entorno AWS* |
+| `AWS_SECRET_ACCESS_KEY` | Clave secreta AWS (Learner Lab) | *Variable de entorno AWS* |
+| `AWS_SESSION_TOKEN` | Token de sesión temporal AWS (Learner Lab) | *Variable de entorno AWS* |
 
 ---
 
@@ -46,6 +52,8 @@ Este microservicio se encarga del registro y consulta de los datos de estudiante
     "codigoUniversitario": "U20261001"
   }
   ```
+* **Comportamiento Cloud:** Además de almacenar el registro en la base de datos local SQLite, dispara la exportación asíncrona hacia Amazon S3 en la ruta:
+  `s3://<S3_BUCKET_NAME>/estudiantes/est-<id>-<timestamp>.json`
 * **Códigos de respuesta:**
   * `201 Created`: Estudiante registrado satisfactoriamente.
     ```json
@@ -76,50 +84,48 @@ Este microservicio se encarga del registro y consulta de los datos de estudiante
 * **Ruta:** `GET /estudiantes/:id`
 * **Códigos de respuesta:**
   * `200 OK`: Estudiante encontrado.
-    ```json
-    {
-      "id": 1,
-      "nombres": "Jose Leonardo",
-      "apellidos": "Cruz Gonzales",
-      "universidad": "Universidad Continental",
-      "codigoUniversitario": "U20261001"
-    }
-    ```
   * `404 Not Found`: Estudiante no existe o ID inválido.
+
+### 3.4 Sincronización Masiva hacia S3 (Data Lake)
+* **Ruta:** `POST /estudiantes/exportar-s3`
+* **Descripción:** Lee todos los estudiantes registrados en SQLite y los exporta a Amazon S3 para poblar el catálogo de Athena.
+* **Códigos de respuesta:**
+  * `200 OK`: Sincronización completada.
     ```json
     {
-      "error": "ESTUDIANTE_NO_ENCONTRADO",
-      "message": "Estudiante no encontrado."
+      "mensaje": "Sincronización con S3 completada: 5 estudiantes procesados",
+      "total": 5,
+      "detalles": [...]
     }
     ```
 
 ---
 
-## 4. Ejemplos de uso con `curl`
+## 4. Integración con Amazon Athena (Consultas BI)
 
-### Registrar estudiante:
-```bash
-curl -X POST http://localhost:3001/estudiantes \
-  -H "Content-Type: application/json" \
-  -d '{"nombres":"Jose Leonardo","apellidos":"Cruz Gonzales","universidad":"Universidad Continental","codigoUniversitario":"U20261001"}'
-```
+En Amazon Athena, los archivos JSON depositados en la carpeta `estudiantes/` se consultan mediante la siguiente tabla externa (OpenX JsonSerDe):
 
-### Consultar estudiante por ID:
-```bash
-curl -X GET http://localhost:3001/estudiantes/1
-```
-
-### Verificar salud del servicio:
-```bash
-curl -X GET http://localhost:3001/health
+```sql
+CREATE EXTERNAL TABLE unifood_analytics_db.estudiantes (
+    id INT, 
+    nombres STRING, 
+    apellidos STRING, 
+    universidad STRING, 
+    codigoUniversitario STRING
+) 
+ROW FORMAT SERDE 'org.openx.data.jsonserde.JsonSerDe'
+LOCATION 's3://unifood-datalake-<ACCOUNT_ID>-2026/estudiantes/';
 ```
 
 ---
 
-## 5. Pruebas automatizadas
+## 5. Scripts de Utilidad
 
-El servicio incluye pruebas unitarias y de integración utilizando el ejecutor nativo de Node.js (`node:test`) con base de datos en memoria para aislamiento completo:
-
-```bash
-npm test
-```
+* **Ejecutar pruebas unitarias (con modo mock para S3):**
+  ```bash
+  npm test
+  ```
+* **Ejecutar volcado manual a S3 desde la terminal:**
+  ```bash
+  npm run export:s3
+  ```

@@ -160,3 +160,34 @@ test('GET /estudiantes/:id devuelve 404 para estudiante no encontrado o id inval
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('POST /estudiantes/exportar-s3 ejecuta volcado a S3 con mock en ambiente de pruebas (200)', async () => {
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const port = server.address().port;
+
+    // Registrar estudiante de prueba
+    await fetch(`http://127.0.0.1:${port}/estudiantes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nombres: 'Estudiante',
+        apellidos: 'S3',
+        universidad: 'Universidad Continental',
+        codigoUniversitario: 'U_S3_TEST_01'
+      })
+    });
+
+    const res = await fetch(`http://127.0.0.1:${port}/estudiantes/exportar-s3`, {
+      method: 'POST'
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.total >= 1, true);
+    assert.equal(data.detalles[0].s3.mocked, true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
